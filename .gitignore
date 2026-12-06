@@ -1,0 +1,29 @@
+# Hemmeligheder
+.env
+.env.*
+!.env.example
+
+# Data og modeller holdes ude af git (kan indeholde personoplysninger og er store)
+/data/
+/outputs/
+/checkpoints/
+wandb/
+mlruns/
+*.gguf
+*.safetensors
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Editor/OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

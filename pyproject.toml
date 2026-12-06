@@ -1,0 +1,35 @@
+[project]
+name = "dansk-triage-ft"
+version = "0.1.0"
+description = "Fine-tuning af små open source-modeller til dansk kundeservice-triage"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "anthropic>=1.0",
+    "pydantic>=2.9",
+    "python-dotenv>=1.0",
+    "streamlit>=1.40",
+    "pandas>=2.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["ft"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "testset: validerer det rigtige testsæt i data/test (springes over, hvis det ikke findes)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
