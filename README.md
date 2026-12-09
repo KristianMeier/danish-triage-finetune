@@ -1,6 +1,8 @@
 # Dansk kundeservice-triage: lille fine-tunet model mod Claude
 
-> **Resultat:** _udfyldes efter fase 8_ (fx "En 3B-model, der matcher Claude på dansk triage til X % af prisen").
+**Måler, om en lille fine-tunet open source-model kan sortere danske kunde-e-mails lige så godt som Claude, hurtigere og billigere.**
+
+> **Resultat:** endnu intet. Projektet er i fase 1 af 9, og ingen modeller er trænet eller målt. Resultatsætningen skrives efter fase 8.
 
 Projektet fine-tuner små open source-modeller (ca. 1B, 3–4B og 7–8B) til at læse en dansk kunde-e-mail og svare med JSON:
 
@@ -14,6 +16,25 @@ Projektet fine-tuner små open source-modeller (ca. 1B, 3–4B og 7–8B) til at
 ```
 
 Målet er at vise med tal, hvornår en lille, trænet model slår en stor model på kvalitet, hastighed og pris, og hvornår den ikke gør.
+
+## Quickstart
+
+Kræver Python 3.12 og [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/KristianMeier/danish-triage-finetune
+cd danish-triage-finetune
+uv sync
+uv run pytest                     # 29 tests, ingen netværk eller nøgler
+
+cp .env.example .env              # udfyld ANTHROPIC_API_KEY
+uv run python -m ft.data.generate_testset --n 200 --dry-run   # vis plan og prisskøn
+uv run python -m ft.data.generate_testset --n 200 --max-usd 15
+uv run streamlit run ft/label/app.py                          # label testsættet
+uv run python -m ft.data.validate data/test/testset.jsonl
+```
+
+Flere detaljer under "Fase 1" nedenfor.
 
 ## Status
 
@@ -31,14 +52,16 @@ Målet er at vise med tal, hvornår en lille, trænet model slår en stor model 
 
 ## Samlet resultat
 
+> **Ikke målt endnu.** Tabellen viser, hvad der skal måles. Der står bevidst ingen tal, heller ikke eksempeltal. Den udfyldes i fase 2 (baselines) og fase 4–8 (trænede modeller).
+
 | Model | Makro-F1 | Gyldig JSON | Latency p50 | Pris / 1.000 kald |
 |---|---|---|---|---|
-| Claude Sonnet few-shot | | | | |
-| Claude Haiku few-shot | | | | |
-| Lille model uden træning | | | | |
-| Lille model + SFT | | | | |
-| Lille model + SFT + DPO | | | | |
-| Samme, 4-bit | | | | |
+| Claude Sonnet few-shot | ikke målt | ikke målt | ikke målt | ikke målt |
+| Claude Haiku few-shot | ikke målt | ikke målt | ikke målt | ikke målt |
+| Lille model uden træning | ikke målt | ikke målt | ikke målt | ikke målt |
+| Lille model + SFT | ikke målt | ikke målt | ikke målt | ikke målt |
+| Lille model + SFT + DPO | ikke målt | ikke målt | ikke målt | ikke målt |
+| Samme, 4-bit | ikke målt | ikke målt | ikke målt | ikke målt |
 
 ## Fase 1: schema og testsæt
 
