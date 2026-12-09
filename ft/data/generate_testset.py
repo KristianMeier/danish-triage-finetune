@@ -258,7 +258,7 @@ def run(
         for fut in as_completed(futures):
             try:
                 res = fut.result()
-            except Exception as e:  # én fejlet mail skal ikke stoppe resten
+            except Exception as e:  # noqa: BLE001 - én fejlet mail skal ikke stoppe resten
                 failures += 1
                 print(f"FEJL {futures[fut]}: {e}", file=sys.stderr)
                 continue

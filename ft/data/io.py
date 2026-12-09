@@ -7,11 +7,8 @@ import os
 import tempfile
 from collections.abc import Iterable, Iterator
 from pathlib import Path
-from typing import TypeVar
 
 from pydantic import BaseModel
-
-M = TypeVar("M", bound=BaseModel)
 
 
 def iter_jsonl(path: Path) -> Iterator[tuple[int, dict]]:
@@ -22,7 +19,7 @@ def iter_jsonl(path: Path) -> Iterator[tuple[int, dict]]:
                 yield lineno, json.loads(line)
 
 
-def read_models(path: Path, model: type[M]) -> list[M]:
+def read_models[M: BaseModel](path: Path, model: type[M]) -> list[M]:
     if not path.exists():
         return []
     return [model.model_validate(obj) for _, obj in iter_jsonl(path)]

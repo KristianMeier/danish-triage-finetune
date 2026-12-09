@@ -25,7 +25,7 @@ Kræver Python 3.12 og [uv](https://docs.astral.sh/uv/).
 git clone https://github.com/KristianMeier/danish-triage-finetune
 cd danish-triage-finetune
 uv sync
-uv run pytest                     # 29 tests, ingen netværk eller nøgler
+uv run pytest                     # 46 tests, ingen netværk eller nøgler
 
 cp .env.example .env              # udfyld ANTHROPIC_API_KEY
 uv run python -m ft.data.generate_testset --n 200 --dry-run   # vis plan og prisskøn
@@ -40,8 +40,8 @@ Flere detaljer under "Fase 1" nedenfor.
 
 | Fase | Indhold | Status |
 |---|---|---|
-| 1 | Schema, labeling-guide, testsæt og labeling-værktøj | Kode og tests klar (29 består). Testsættet mangler at blive genereret og labelet |
-| 2 | Baselines (Claude og små modeller uden træning) | Ikke startet |
+| 1 | Schema, labeling-guide, testsæt og labeling-værktøj | Kode og tests klar. Testsættet mangler at blive genereret og labelet |
+| 2 | Baselines (Claude og små modeller uden træning) | Kode og tests klar. Ikke kørt: venter på testsættet, og de små modeller venter på en GPU |
 | 3 | 10.000 træningseksempler ved destillation | Ikke startet |
 | 4 | QLoRA-SFT på hver basismodel | Ikke startet |
 | 5 | Læringskurve, LoRA-rang, kvantisering, datakvalitet | Ikke startet |
@@ -106,6 +106,41 @@ uv run pytest
 
 Skønnet pris for 200 kandidater med Opus 5.5: ca. $10 (≈ 70 kr.). Scriptet stopper, hvis skønnet eller det faktiske forbrug overstiger `--max-usd`.
 
+## Fase 2: baselines
+
+[ft/eval/run_eval.py](ft/eval/run_eval.py) kører en model på et labelet datasæt og gemmer hvert svar og et resumé i `outputs/eval/<kørsel>/`. Kørsler kan genoptages.
+
+| Model | Navn i `--model` | Hvor |
+|---|---|---|
+| Claude Sonnet 5.5, Haiku 5.5 | `sonnet`, `haiku` | Anthropic API |
+| GLM-5.3-Flash, Gemma-4-31B (lærer og kontrol) | `glm`, `gemma` | Mistral, DeepInfra |
+| Små modeller uden træning | `local:<model-id>`, fx `local:Qwen/Qwen3.5-4B` | vLLM eller Ollama på `LOCAL_LLM_BASE_URL` (standard `http://localhost:8000/v1`) |
+
+**Måling** ([ft/eval/metrics.py](ft/eval/metrics.py)):
+
+- **Makro-F1** for kategori og hastighed. Et ugyldigt svar tæller som forkert.
+- **F1 pr. felt** og samlet (mikro). En forkert værdi tæller både som falsk positiv og falsk negativ. Id'er sammenlignes uden tegn og store bogstaver (`K-10293` = `k10293`), beløb inden for 1 øre.
+- **Gyldighed i to trin**: kan svaret læses som JSON, og passer det til schemaet. Kategori, hastighed og felter scores ud fra de dele, der hver for sig er gyldige, så én formatfejl ikke skjuler, om modellen forstod mailen.
+- **Latency** p50 og p95 pr. kald, og **pris pr. 1.000 kald** ud fra de faktiske tokens. For de små modeller beregnes prisen først i fase 8 ud fra GPU-tid og throughput.
+
+**Fair sammenligning:**
+
+- Alle modeller får samme system-prompt med labeling-guiden og de samme few-shot-eksempler ([ft/prompts/fewshot.jsonl](ft/prompts/fewshot.jsonl), seks håndskrevne mails, én pr. kategori). Kørslen afbrydes, hvis et few-shot-eksempel ligner en mail i eval-sættet.
+- Standard er fri tekst (`prompt`), som måler, om modellen selv kan holde formatet. `--structured` tvinger schemaet igennem med Claude structured outputs eller constrained decoding i vLLM, som man ville gøre i drift. Begge tilstande rapporteres.
+- Claude kører med effort `low`, fordi det er en klassifikationsopgave. Sonnet har server-side fallback slået til; svar fra en fallback-model tælles i `served_by_fallback`, så de kan sorteres fra. Haiku 5.5 har ingen fallback.
+- De små modeller kører med `temperature=0` og uden Qwens tænkning, så svaret er ren JSON.
+- Prompt og indstillinger er låst, før der køres på testsættet. Der tunes ikke på testsættet.
+
+```bash
+uv run python -m ft.eval.run_eval --model haiku --shots 0
+uv run python -m ft.eval.run_eval --model haiku --shots 6
+uv run python -m ft.eval.run_eval --model sonnet --shots 6 --structured
+uv run python -m ft.eval.run_eval --model local:Qwen/Qwen3.5-4B --shots 6
+uv run python -m ft.eval.run_eval --table        # samlet tabel i markdown
+```
+
+Skønnet pris pr. kørsel på 200 mails: Sonnet ca. $1,3–1,7, Haiku under $0,10. Alle otte Claude-baselines (to modeller, 0 og 6 shots, begge tilstande) koster ca. $6,5 (ca. 45 kr.). `--max-usd` (standard 5) stopper en kørsel, der løber løbsk.
+
 ## Licenser og modelvalg (tjekket 2026-12-06)
 
 ### Brug af Claude-genererede data til træning: kræver tilladelse
@@ -160,7 +195,15 @@ GPU-priser pr. time (on-demand): L40S ca. $1,99 på Modal og $1,09 på RunPod (S
 ft/
   schema.py               output-schema og hjælpere
   config.py               stier, modelnavne, priser
-  prompts/labeling_guide.md
+  prompts/
+    labeling_guide.md
+    fewshot.jsonl         håndskrevne few-shot-eksempler (ikke fra testsættet)
+  eval/
+    run_eval.py           kør en model og gem svar og resumé
+    backends.py           Claude og OpenAI-kompatible endpoints (Mistral, DeepInfra, vLLM)
+    parse.py              læs svar som triage-JSON
+    metrics.py            makro-F1, felt-F1, latency
+    prompts.py            system-prompt og few-shot
   data/
     generate_testset.py   kandidat-mails til testsættet med Claude
     import_emails.py      rigtige mails fra CSV
@@ -173,7 +216,7 @@ data/                     ikke i git
 tests/
 ```
 
-Kommer i senere faser: `ft/data/generate.py` og `split.py` (fase 3), `ft/train/` (fase 4–6), `ft/eval/` (fase 2), `ft/serve/` og `ft/export/` (fase 8–9).
+Kommer i senere faser: `ft/data/generate.py` og `split.py` (fase 3), `ft/train/` (fase 4–6), `ft/eval/error_analysis.py` (fase 7), `ft/serve/` og `ft/export/` (fase 8–9).
 
 ## Regler
 
@@ -186,4 +229,5 @@ Kommer i senere faser: `ft/data/generate.py` og `split.py` (fase 3), `ft/train/`
 
 - **Claude kan ikke være lærer.** Planen var at destillere fra Claude Sonnet, men Anthropics vilkår forbyder træning på output uden tilladelse. Opdaget før noget data blev lavet; løst med åbne lærer-modeller (se "Licenser og modelvalg").
 - **Windows-konsollen bruger cp1252**, så tegn som "≈" fik kommandolinjeværktøjerne til at gå ned. De skriver nu UTF-8 (`utf8_console()` i [ft/data/io.py](ft/data/io.py)).
+- **Pakkerne kunne ikke importeres på Windows.** Med en lang projektsti blev stierne i `.venv` over Windows' grænse på 260 tegn, og `import anthropic` fejlede. Testene fangede det ikke, fordi de brugte en falsk Claude-klient. Nu tjekker `test_sdk_clients_import` det. Løsning: klon til en kort sti, slå lange stier til i Windows, eller læg miljøet et andet sted med `UV_PROJECT_ENVIRONMENT`.
 - **Testsættet er syntetisk**, medmindre rigtige mails importeres. Det er lavet af Claude Opus og rettet af et menneske. Det kan stadig favorisere Claude i baselines; `ændret_fra_forslag` viser hvor meget.

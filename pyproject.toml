@@ -4,11 +4,12 @@ version = "0.1.0"
 description = "Fine-tuning af små open source-modeller til dansk kundeservice-triage"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "anthropic>=1.0",
+    "anthropic>=2.0",
     "pydantic>=2.9",
     "python-dotenv>=1.0",
     "streamlit>=1.40",
     "pandas>=2.2",
+    "openai>=2",
 ]
 
 [dependency-groups]
