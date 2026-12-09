@@ -3,7 +3,7 @@
 Eksempler:
   uv run python -m ft.eval.run_eval --model haiku --shots 0
   uv run python -m ft.eval.run_eval --model sonnet --shots 6 --structured
-  uv run python -m ft.eval.run_eval --model local:Qwen/Qwen3.5-4B --shots 6
+  uv run python -m ft.eval.run_eval --model runpod:Qwen/Qwen3.5-4B --shots 6   # RunPod serverless
   uv run python -m ft.eval.run_eval --table          # samlet tabel over alle kørsler
 
 Kørsler gemmes i outputs/eval/<navn>/ og kan genoptages. Testsættet bruges kun til at måle:
@@ -233,7 +233,7 @@ def table(eval_dir: Path = EVAL_DIR) -> str:
 def main() -> None:
     utf8_console()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("--model", help="sonnet, haiku, opus, glm, gemma eller local:<model-id>")
+    p.add_argument("--model", help="sonnet, haiku, opus, glm, gemma, runpod:<id> eller local:<id>")
     p.add_argument("--shots", type=int, default=0, help="antal few-shot-eksempler (0-6)")
     p.add_argument("--structured", action="store_true",
                    help="tving JSON-schema (structured outputs / constrained decoding)")

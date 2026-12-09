@@ -92,10 +92,14 @@ class OpenAICompatBackend:
         extra_body: dict[str, Any] | None = None,
         price_key: str | None = None,
         client: Any = None,
+        schema: dict[str, Any] | None = None,
+        temperature: float = 0,
     ):
         self.model = model
         self.base_url = base_url
         self.structured = structured
+        self.schema = schema or TRIAGE_SCHEMA
+        self.temperature = temperature
         self.max_tokens = max_tokens
         self.extra_body = extra_body or {}
         self.price_key = price_key
@@ -117,12 +121,12 @@ class OpenAICompatBackend:
             "model": self.model,
             "messages": [{"role": "system", "content": system}, *messages],
             "max_tokens": self.max_tokens,
-            "temperature": 0,
+            "temperature": self.temperature,
         }
         if self.structured:
             kwargs["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": "triage", "schema": TRIAGE_SCHEMA, "strict": True},
+                "json_schema": {"name": "svar", "schema": self.schema, "strict": True},
             }
         if self.extra_body:
             kwargs["extra_body"] = self.extra_body
@@ -145,7 +149,7 @@ LOCAL_BASE_URL = os.environ.get("LOCAL_LLM_BASE_URL", "http://localhost:8000/v1"
 
 
 def make_backend(name: str, structured: bool = False, effort: str = "low") -> Any:
-    """Navne: sonnet, haiku, opus, glm, gemma, eller local:<model-id> (vLLM/Ollama)."""
+    """Navne: sonnet, haiku, opus, glm, gemma, runpod:<model-id> eller local:<model-id>."""
     claude = {"sonnet": config.SONNET_MODEL, "haiku": config.HAIKU_MODEL,
               "opus": config.TESTSET_GENERATOR_MODEL}
     if name in claude:
@@ -156,9 +160,14 @@ def make_backend(name: str, structured: bool = False, effort: str = "low") -> An
         extra = {"reasoning_effort": "low"} if name == "glm" else None
         return OpenAICompatBackend(m.model, m.base_url, m.api_key_env, structured=structured,
                                    extra_body=extra, price_key=m.model)
+    # Qwen3.5 tænker som standard. Til triage slås det fra, så svaret er ren JSON.
+    no_think = {"chat_template_kwargs": {"enable_thinking": False}}
+    if name.startswith("runpod:"):
+        # Serverless vLLM-endpoint på RunPod. Pris beregnes i fase 8 ud fra GPU-tid.
+        return OpenAICompatBackend(name.removeprefix("runpod:"), config.runpod_base_url(),
+                                   config.RUNPOD_API_KEY_ENV, structured=structured,
+                                   extra_body=no_think, price_key=None)
     if name.startswith("local:"):
-        # Qwen3.5 tænker som standard. Til triage slås det fra, så svaret er ren JSON.
-        extra = {"chat_template_kwargs": {"enable_thinking": False}}
         return OpenAICompatBackend(name.removeprefix("local:"), LOCAL_BASE_URL,
-                                   structured=structured, extra_body=extra, price_key=None)
+                                   structured=structured, extra_body=no_think, price_key=None)
     raise SystemExit(f"Ukendt model: {name}")

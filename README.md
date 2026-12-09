@@ -42,7 +42,7 @@ Flere detaljer under "Fase 1" nedenfor.
 |---|---|---|
 | 1 | Schema, labeling-guide, testsæt og labeling-værktøj | Kode og tests klar. Testsættet mangler at blive genereret og labelet |
 | 2 | Baselines (Claude og små modeller uden træning) | Kode og tests klar. Ikke kørt: venter på testsættet, og de små modeller venter på en GPU |
-| 3 | 10.000 træningseksempler ved destillation | Ikke startet |
+| 3 | 10.000 træningseksempler ved destillation | Kode og tests klar. Ikke kørt: overlap-tjekket kræver testsættet, og kørslen kræver nøgler til Mistral og DeepInfra |
 | 4 | QLoRA-SFT på hver basismodel | Ikke startet |
 | 5 | Læringskurve, LoRA-rang, kvantisering, datakvalitet | Ikke startet |
 | 6 | DPO | Ikke startet |
@@ -114,7 +114,8 @@ Skønnet pris for 200 kandidater med Opus 5.5: ca. $10 (≈ 70 kr.). Scriptet st
 |---|---|---|
 | Claude Sonnet 5.5, Haiku 5.5 | `sonnet`, `haiku` | Anthropic API |
 | GLM-5.3-Flash, Gemma-4-31B (lærer og kontrol) | `glm`, `gemma` | Mistral, DeepInfra |
-| Små modeller uden træning | `local:<model-id>`, fx `local:Qwen/Qwen3.5-4B` | vLLM eller Ollama på `LOCAL_LLM_BASE_URL` (standard `http://localhost:8000/v1`) |
+| Små modeller uden træning | `runpod:<model-id>`, fx `runpod:Qwen/Qwen3.5-4B` | Serverless vLLM-endpoint på RunPod (`RUNPOD_API_KEY`, `RUNPOD_ENDPOINT_ID`) |
+| Samme, lokalt | `local:<model-id>` | vLLM eller Ollama på `LOCAL_LLM_BASE_URL` (standard `http://localhost:8000/v1`) |
 
 **Måling** ([ft/eval/metrics.py](ft/eval/metrics.py)):
 
@@ -140,6 +141,26 @@ uv run python -m ft.eval.run_eval --table        # samlet tabel i markdown
 ```
 
 Skønnet pris pr. kørsel på 200 mails: Sonnet ca. $1,3–1,7, Haiku under $0,10. Alle otte Claude-baselines (to modeller, 0 og 6 shots, begge tilstande) koster ca. $6,5 (ca. 45 kr.). `--max-usd` (standard 5) stopper en kørsel, der løber løbsk.
+
+## Fase 3: træningsdata
+
+Tre trin i [ft/data/generate.py](ft/data/generate.py), alle med åbne modeller og alle genoptagelige:
+
+1. **generate:** GLM-5.3-Flash skriver mails ud fra seedede specifikationer med samme fordeling som testsættet, men andre seeds (testsættet bruger seed 5, træningsdata seed 1000).
+2. **label:** GLM og Gemma-4-31B labeler hver mail *blindt*, uden at se specifikationen, med samme prompt og few-shot som i eval. Så er labels ikke bare en gentagelse af, hvad generatoren fik besked på.
+3. **agree:** kun mails, hvor de to modeller er enige om kategori, hastighed og alle fire felter, beholdes (med GLM's label). Rapporten viser enighed pr. felt, og hvor ofte labelen matcher specifikationens kategori.
+
+Derefter fjerner [ft/data/dedup.py](ft/data/dedup.py) træningsmails, der ligner testsættet (cosinus ≥ 0,90 med BAAI/bge-m3-embeddings eller ordoverlap ≥ 0,5), og næsten-dubletter (cosinus ≥ 0,95). Testsættet omfatter alle kandidat-mails, også kasserede, og few-shot-eksemplerne. Rapporten viser fordelingen af lighed mod testsættet, så tærsklen kan efterprøves. Til sidst deler [ft/data/split.py](ft/data/split.py) i train og validering (500), stratificeret efter kategori.
+
+**Budget:** alle kald tælles i `data/train/spend.json`, og et trin starter ikke, hvis forbruget vil gå over loftet på $30. Skøn: ca. $0,40 for en pilot på 200 mails og ca. $23 for 12.500 mails (der genereres ca. 25 % ekstra, fordi uenige eksempler kasseres). Embeddings koster under $0,05.
+
+```bash
+uv run python -m ft.data.generate all --n 200     # pilot: mål pris og enighed
+uv run python -m ft.data.generate spend           # forbrug indtil nu
+uv run python -m ft.data.generate all --n 12500   # fuld kørsel, genbruger piloten
+uv run python -m ft.data.dedup
+uv run python -m ft.data.split --val 500
+```
 
 ## Licenser og modelvalg (tjekket 2026-12-06)
 
@@ -187,7 +208,7 @@ Ud fra EuroEvals danske leaderboard (opdateret 2026-11-17). Alle er Apache-2.0, 
 
 Værktøj: transformers 5.x (`BitsAndBytesConfig` i stedet for `load_in_4bit`, `processing_class` i stedet for `tokenizer`), trl 1.x, peft 0.22, vLLM 0.34. Endeligt valg træffes i fase 2.
 
-GPU-priser pr. time (on-demand): L40S ca. $1,99 på Modal og $1,09 på RunPod (Secure). A100 80GB ca. $2,69 på Modal og $2,09 på RunPod.
+**GPU-udbyder: RunPod** (valgt 2026-12-09). Små modeller serves med RunPods serverless vLLM-worker, som har et OpenAI-kompatibelt endpoint (`https://api.runpod.ai/v2/<endpoint-id>/openai/v1`), så samme eval-kode virker for alle modeller. Træning (fase 4+) kører på RunPod-pods. Pris pr. time (on-demand, Secure Cloud): L40S ca. $1,09, A100 80GB ca. $2,09. Til sammenligning: Modal $1,99 og $2,69.
 
 ## Struktur
 
@@ -208,6 +229,9 @@ ft/
     generate_testset.py   kandidat-mails til testsættet med Claude
     import_emails.py      rigtige mails fra CSV
     validate.py           schema, dubletter, klassebalance
+    generate.py           fase 3: generering og blind labeling med to åbne lærere
+    dedup.py              fase 3: fjern overlap med testsættet og dubletter (embeddings)
+    split.py              fase 3: train/val, stratificeret efter kategori
     io.py
   label/
     app.py                Streamlit labeling-værktøj
@@ -216,7 +240,7 @@ data/                     ikke i git
 tests/
 ```
 
-Kommer i senere faser: `ft/data/generate.py` og `split.py` (fase 3), `ft/train/` (fase 4–6), `ft/eval/error_analysis.py` (fase 7), `ft/serve/` og `ft/export/` (fase 8–9).
+Kommer i senere faser: `ft/train/` (fase 4–6), `ft/eval/error_analysis.py` (fase 7), `ft/serve/` og `ft/export/` (fase 8–9).
 
 ## Regler
 

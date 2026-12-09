@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -54,14 +55,36 @@ CHECKER = OpenModel(
 )
 PHASE3_MAX_USD = 30.0  # godkendt loft for hele fase 3
 
+# Embeddings til overlap- og dublet-tjek i fase 3 (DeepInfra, OpenAI-kompatibelt).
+EMBEDDING_MODEL = "BAAI/bge-m3"
+EMBEDDING_BASE_URL = CHECKER.base_url
+EMBEDDING_API_KEY_ENV = CHECKER.api_key_env
+
+# GPU-udbyder: RunPod (valgt 2026-12-09). Små modeller serves med et serverless vLLM-endpoint,
+# som er OpenAI-kompatibelt. Træning (fase 4+) kører på RunPod-pods.
+GPU_PROVIDER = "runpod"
+RUNPOD_API_KEY_ENV = "RUNPOD_API_KEY"
+
+
+def runpod_base_url(endpoint_id: str | None = None) -> str:
+    endpoint_id = endpoint_id or os.environ.get("RUNPOD_ENDPOINT_ID", "")
+    if not endpoint_id:
+        raise SystemExit("RUNPOD_ENDPOINT_ID mangler i .env")
+    return f"https://api.runpod.ai/v2/{endpoint_id}/openai/v1"
+
+
+# Train- og valideringsdata (fase 3). Ligger i data/, som ikke er i git.
+TRAIN_DIR = DATA_DIR / "train"
+
 # USD pr. 1M tokens (input, output), hentet 2026-12-06. Claude: API-prislisten.
-# GLM: Mistral La Plateforme. Gemma: DeepInfra.
+# GLM: Mistral La Plateforme. Gemma og bge-m3: DeepInfra (hentet 2026-12-09).
 PRICES_USD_PER_MTOK: dict[str, tuple[float, float]] = {
     "claude-opus-5-5": (4.00, 20.00),
     "claude-sonnet-5-5": (2.00, 10.00),
     "claude-haiku-5-5": (0.10, 0.50),
     TEACHER.model: (0.15, 0.50),
     CHECKER.model: (0.20, 0.40),
+    EMBEDDING_MODEL: (0.01, 0.0),
 }
 
 USD_TO_DKK = 6.9  # opdateres, når prisberegningen i fase 8 laves
